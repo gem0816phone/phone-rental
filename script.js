@@ -119,7 +119,7 @@ const availabilityFetchTimeoutMs = 45000;
 const availabilitySlowNoticeMs = 8000;
 const availabilitySnapshotMaxAgeMs = 120000;
 const availabilitySnapshotStorageKey = "phoneRentalAvailabilitySnapshotV1";
-const showcaseAssetVersion = "showcase-20261110-91";
+const showcaseAssetVersion = "showcase-20261218-92";
 const showcaseCategories = [
   {
     id: "vivo-x300-ultra",
@@ -129,6 +129,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra",
         src: "media/showcase/vivo-x300-ultra-01.mp4",
         poster: "media/showcase/vivo-x300-ultra-01.jpg",
+        venue: "嘉興體育中心體育場",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-01-position.png",
@@ -139,6 +140,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra 02",
         src: "media/showcase/vivo-x300-ultra-02.mp4",
         poster: "media/showcase/vivo-x300-ultra-02.jpg",
+        venue: "台北小巨蛋",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-02-position.png",
@@ -155,6 +157,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm",
         src: "media/showcase/vivo-x300-ultra-g2-400mm-01.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-400mm-01.jpg",
+        venue: "深圳大運中心體育場",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-400mm-01-position.png",
@@ -165,6 +168,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 02",
         src: "media/showcase/vivo-x300-ultra-g2-400mm-02.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-400mm-02.jpg",
+        venue: "嘉興體育中心體育場",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-400mm-02-position.png",
@@ -175,6 +179,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 03",
         src: "media/showcase/vivo-x300-ultra-g2-400mm-03.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-400mm-03.jpg",
+        venue: "嘉興體育中心體育場",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-400mm-03-position.png",
@@ -185,6 +190,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 04",
         src: "media/showcase/vivo-x300-ultra-g2-400mm-04.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-400mm-04.jpg",
+        venue: "嘉興體育中心體育場",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-400mm-04-position.png",
@@ -195,6 +201,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 05",
         src: "media/showcase/vivo-x300-ultra-g2-400mm-05.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-400mm-05.jpg",
+        venue: "台北大巨蛋",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-400mm-05-position.png",
@@ -205,10 +212,22 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 06",
         src: "media/showcase/vivo-x300-ultra-g2-400mm-06.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-400mm-06.jpg",
+        venue: "台北小巨蛋",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-400mm-06-position.png",
           alt: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 座位圖 06"
+        }
+      },
+      {
+        title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 07",
+        src: "media/showcase/vivo-x300-ultra-g2-400mm-07.mp4",
+        poster: "media/showcase/vivo-x300-ultra-g2-400mm-07.jpg",
+        venue: "台北小巨蛋",
+        ratio: "9 / 16",
+        seatMap: {
+          src: "media/showcase/vivo-x300-ultra-g2-400mm-07-position.png",
+          alt: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 座位圖 07"
         }
       }
     ]
@@ -221,6 +240,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 增距鏡 200mm",
         src: "media/showcase/vivo-x300-ultra-g2-200mm-01.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-200mm-01.jpg",
+        venue: "深圳大運中心體育場",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-200mm-01-position.png",
@@ -231,6 +251,7 @@ const showcaseCategories = [
         title: "vivo X300 Ultra + G2 增距鏡 200mm 02",
         src: "media/showcase/vivo-x300-ultra-g2-200mm-02.mp4",
         poster: "media/showcase/vivo-x300-ultra-g2-200mm-02.jpg",
+        venue: "台北小巨蛋",
         ratio: "9 / 16",
         seatMap: {
           src: "media/showcase/vivo-x300-ultra-g2-200mm-02-position.png",
@@ -477,6 +498,7 @@ function renderShowcase() {
       >
         <source src="${escapeHtml(getShowcaseMediaUrl(video.src))}" type="video/mp4" />
       </video>
+      ${video.venue ? `<p class="showcase-venue">📍${escapeHtml(video.venue)}</p>` : ""}
       ${video.seatMap ? `
         <button class="showcase-seat-map-button" type="button" data-seat-map-index="${index}">座位圖</button>
       ` : ""}
