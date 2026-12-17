@@ -64,7 +64,7 @@ test('odd final equipment item spans the remaining table width', () => {
   assert.deepEqual(Array.from(table.rows, (row) => row.getNumCells()), [4, 4, 2]);
   assert.equal(table.getRow(2).getCell(1).text, 'C');
   assert.equal(table.getRow(2).getCell(0).width, 38);
-  assert.equal(table.getRow(2).getCell(1).width, undefined);
+  assert.equal(table.getRow(2).getCell(1).width, 482);
 });
 
 test('existing contract files block generation even if status was changed', () => {
@@ -184,9 +184,9 @@ test('signed contracts cannot enter the layout repair path', () => {
   assert.throws(() => vm.runInContext('repairUnsignedContractEquipmentTable_(sheet, 2)', context), /只能修復/);
 });
 
-test('unsigned one-item repair keeps the original and changes only document links', () => {
+function runUnsignedEquipmentRepair(rows) {
   const context = loadScript();
-  const oldTable = makeTable([['項次', '設備 / 配件', '項次', '設備 / 配件'], ['1', 'vivo X300 Ultra']]);
+  const oldTable = makeTable(rows);
   oldTable.getType = () => 'TABLE';
   oldTable.asTable = () => oldTable;
   const originalBody = {
@@ -194,15 +194,19 @@ test('unsigned one-item repair keeps the original and changes only document link
     getChild: () => oldTable,
     getChildIndex: () => 0
   };
+  const copiedTable = makeTable(rows);
+  copiedTable.asTable = () => copiedTable;
   const copiedBody = {
-    children: [oldTable],
-    getChild: () => copiedBody.children[0],
+    children: [copiedTable],
+    replacements: [],
+    getChild: (index) => copiedBody.children[index],
     insertTable(index, rows) {
       const replacement = makeTable(rows);
       copiedBody.children.splice(index, 0, replacement);
       return replacement;
     },
-    removeChild(child) { copiedBody.children.splice(copiedBody.children.indexOf(child), 1); }
+    removeChild(child) { copiedBody.children.splice(copiedBody.children.indexOf(child), 1); },
+    replaceText(before, after) { this.replacements.push([before, after]); }
   };
   const file = {
     getName: () => 'G3982501 設備租借合約書',
@@ -234,19 +238,43 @@ test('unsigned one-item repair keeps the original and changes only document link
     saveAndClose: () => {}
   }) };
   context.styleContractTable_ = () => {};
-  context.setEquipmentTableWidths_ = () => {};
   context.shareContractFile_ = () => {};
   context.Utilities = { sleep: () => {} };
   context.MimeType = { PDF: 'application/pdf' };
   context.sheet = sheet;
 
   vm.runInContext('repairUnsignedContractEquipmentTable_(sheet, 2)', context);
+  return { oldTable, originalBody, copiedBody, cells, copy, pdf };
+}
+
+test('unsigned one-item repair keeps the original and changes only document links', () => {
+  const { oldTable, originalBody, copiedBody, cells, copy, pdf } = runUnsignedEquipmentRepair([
+    ['項次', '設備 / 配件', '項次', '設備 / 配件'],
+    ['1', 'vivo X300 Ultra']
+  ]);
   assert.equal(originalBody.getChild(0), oldTable);
   assert.equal(copiedBody.children[0].getRow(0).getNumCells(), 2);
   assert.equal(copiedBody.children[0].getRow(1).getCell(1).text, 'vivo X300 Ultra');
+  assert.equal(copiedBody.children[0].getRow(1).getCell(1).width, 482);
   assert.equal(cells[1].value, copy.getUrl());
   assert.equal(cells[2].value, pdf.getUrl());
   assert.match(cells[2].note, /OLDPDF/);
+});
+
+test('unsigned odd-item repair widens the final cell and updates the old contract text', () => {
+  const { oldTable, copiedBody } = runUnsignedEquipmentRepair([
+    ['項次', '設備 / 配件', '項次', '設備 / 配件'],
+    ['1', 'vivo X300 Ultra', '2', 'G2 Ultra 增距鏡'],
+    ['3', 'X300 Ultra 專用攝影手機殼']
+  ]);
+
+  assert.equal(oldTable.getRow(2).getCell(1).width, undefined);
+  assert.deepEqual(Array.from(copiedBody.children[0].rows, (row) => row.getNumCells()), [4, 4, 2]);
+  assert.equal(copiedBody.children[0].getRow(2).getCell(1).width, 482);
+  assert.deepEqual(copiedBody.replacements, [[
+    '面交時會確認設備皆為正常狀態，並拍照留存紀錄。',
+    '面交時請確認設備皆為正常狀態，若有問題請當場提出。'
+  ]]);
 });
 
 test('phone stand column is appended without rebuilding existing reservations', () => {

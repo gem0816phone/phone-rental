@@ -1703,18 +1703,21 @@ function repairUnsignedContractEquipmentTable_(sheet, row) {
       }
 
       const table = child.asTable();
-      if (table.getNumRows() === 2 && table.getRow(0).getNumCells() === 4
+      if (table.getNumRows() >= 2 && table.getRow(0).getNumCells() === 4
+        && table.getRow(table.getNumRows() - 1).getNumCells() === 2
         && text_(table.getRow(0).getCell(0).getText()) === "項次") {
         equipmentTable = table;
         break;
       }
     }
 
-    if (!equipmentTable || equipmentTable.getRow(1).getNumCells() !== 2) {
-      throw new Error("這份文件不是單件設備的舊版四欄表格，已停止修復。");
+    if (!equipmentTable) {
+      throw new Error("找不到需要修復的單數設備表格，已停止修復。");
     }
 
-    const item = text_(equipmentTable.getRow(1).getCell(1).getText());
+    const singleItem = equipmentTable.getNumRows() === 2;
+    const lastRow = equipmentTable.getRow(equipmentTable.getNumRows() - 1);
+    const item = text_(lastRow.getCell(1).getText());
     if (!item) {
       throw new Error("原設備欄位是空的，已停止修復。");
     }
@@ -1725,10 +1728,15 @@ function repairUnsignedContractEquipmentTable_(sheet, row) {
     const document = DocumentApp.openById(documentFile.getId());
     const body = document.getBody();
     equipmentTable = body.getChild(tableIndex).asTable();
-    const replacement = body.insertTable(tableIndex, [["項次", "設備 / 配件"], ["1", item]]);
-    styleContractTable_(replacement, { headerRows: 1, labelColumns: [0] });
-    setEquipmentTableWidths_(replacement);
-    body.removeChild(equipmentTable);
+    if (singleItem) {
+      const replacement = body.insertTable(tableIndex, [["項次", "設備 / 配件"], ["1", item]]);
+      styleContractTable_(replacement, { headerRows: 1, labelColumns: [0] });
+      setEquipmentTableWidths_(replacement);
+      body.removeChild(equipmentTable);
+    } else {
+      setEquipmentTableWidths_(equipmentTable);
+    }
+    body.replaceText("面交時會確認設備皆為正常狀態，並拍照留存紀錄。", "面交時請確認設備皆為正常狀態，若有問題請當場提出。");
     document.saveAndClose();
     Utilities.sleep(300);
 
@@ -2446,7 +2454,7 @@ function createContractFiles_(rowData) {
   ]);
   appendContractSection_(body, "六、設備損壞及遺失");
   appendContractBullets_(body, [
-    "面交時會確認設備皆為正常狀態，並拍照留存紀錄。",
+    "面交時請確認設備皆為正常狀態，若有問題請當場提出。",
     "設備非相機功能若有受損，將視情況扣除押金。",
     "設備相機功能若有受損，需照原購買價格買斷。",
     "若設備遺失需賠償原購買價格，若押金不足以賠償，仍需補足差額。",
@@ -2830,7 +2838,7 @@ function setEquipmentTableWidths_(table) {
     const widths = singleItem
       ? [CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_TABLE_WIDTH - CONTRACT_ITEM_NUMBER_WIDTH]
       : row.getNumCells() === 2
-      ? [CONTRACT_ITEM_NUMBER_WIDTH]
+      ? [CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_TABLE_WIDTH - CONTRACT_ITEM_NUMBER_WIDTH]
       : [
         CONTRACT_ITEM_NUMBER_WIDTH,
         CONTRACT_ITEM_TEXT_WIDTH,
