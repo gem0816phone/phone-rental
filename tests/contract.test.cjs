@@ -248,3 +248,75 @@ test('unsigned one-item repair keeps the original and changes only document link
   assert.equal(cells[2].value, pdf.getUrl());
   assert.match(cells[2].note, /OLDPDF/);
 });
+
+test('phone stand column is appended without rebuilding existing reservations', () => {
+  const context = loadScript();
+  const headers = Array.from(vm.runInContext('HEADERS', context));
+  const values = ['existing reservation'];
+  let columnCount = headers.length;
+  const sheet = {
+    getLastRow: () => 2,
+    getLastColumn: () => headers.length,
+    getMaxRows: () => 2,
+    getMaxColumns: () => columnCount,
+    insertColumnsAfter(_column, count) { columnCount += count; },
+    getRange(row, column) {
+      if (row === 1 && column === 1) {
+        return { getDisplayValues: () => [headers] };
+      }
+      return { setValues: ([newHeaders]) => { headers.push(...newHeaders); } };
+    },
+    clearContents() { throw new Error('existing rows must not be cleared'); }
+  };
+  context.formatReservationSheet_ = () => { throw new Error('unexpected full-sheet format'); };
+  context.sheet = sheet;
+
+  const result = vm.runInContext('ensureHeaders_(sheet, { skipFormat: true })', context);
+  assert.equal(result.at(-1), '手機支架');
+  assert.equal(columnCount, result.length);
+  assert.deepEqual(values, ['existing reservation']);
+});
+
+test('phone stand appears in Telegram and contract equipment only when needed', () => {
+  const context = loadScript();
+  const itemIds = ['vivo-x300-ultra', 'g2-ultra-400mm', 'g2-200mm'];
+  context.itemIds = itemIds;
+  const withoutStand = vm.runInContext('getContractEquipmentLines_(itemIds, "[組合] vivo X300 Ultra + G2 Ultra 增距鏡", "不需要")', context);
+  const withStand = vm.runInContext('getContractEquipmentLines_(itemIds, "[組合] vivo X300 Ultra + G2 Ultra 增距鏡", "需要")', context);
+  const telegramWithout = vm.runInContext('getTelegramDetailItems_(itemIds, "[組合] vivo X300 Ultra + G2 Ultra 增距鏡", "不需要")', context);
+  const telegramWith = vm.runInContext('getTelegramDetailItems_(itemIds, "[組合] vivo X300 Ultra + G2 Ultra 增距鏡", "需要")', context);
+  const stand = '迷你手機支架1.3M(收縮後僅14CM)';
+
+  assert.equal(withoutStand.includes(stand), false);
+  assert.equal(telegramWithout.includes(stand), false);
+  assert.equal(withStand.filter((item) => item === stand).length, 1);
+  assert.equal(telegramWith.filter((item) => item === stand).length, 1);
+});
+
+test('concert is included in Telegram but has no reservation or contract column', () => {
+  const context = loadScript();
+  context.formatTelegramCreatedAt_ = () => 'now';
+  context.getTelegramRentalLines_ = () => [];
+  context.formatTelegramCompactPeriod_ = () => '12/18';
+  context.formatTelegramPickupDateTime_ = () => 'pickup';
+  context.formatTelegramReturnDateTime_ = () => 'return';
+  context.formatTelegramAmount_ = () => '0';
+  context.formatTelegramFeeLabel_ = () => '+ 0 元';
+  context.formatTelegramDetailLines_ = (items) => items.join('\n');
+  context.rowData = {
+    '物品 ID': 'vivo-x300-ultra, g2-ultra-400mm',
+    '租借物品': '[組合] vivo X300 Ultra + G2 Ultra 增距鏡',
+    '手機支架': '需要',
+    '姓名': '客人',
+    '電話': '0912345678',
+    'thread 帳號': 'test',
+    '預估租金': 900
+  };
+
+  const message = vm.runInContext('buildTelegramReservationMessage_(rowData, ["2026-12-18"], "演唱會 A")', context);
+  assert.match(message, /要使用的演唱會：演唱會 A/);
+  assert.match(message, /手機支架：需要/);
+  assert.match(message, /迷你手機支架1\.3M/);
+  assert.equal(vm.runInContext('HEADERS.includes("要使用的演唱會")', context), false);
+  assert.equal(vm.runInContext('CONTRACT_HEADERS.includes("要使用的演唱會")', context), false);
+});

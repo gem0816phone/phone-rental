@@ -33,9 +33,9 @@
     />
     <meta name="twitter:image" content="https://gem0816phone.github.io/phone-rental/media/link-preview.jpg" />
     <meta name="twitter:image:alt" content="vivo X300 Ultra 實拍展示" />
-    <link rel="stylesheet" href="styles.css?v=showcase-20261218-venue" />
+    <link rel="stylesheet" href="styles.css?v=booking-20261218-stand" />
     <script src="config.js?v=calendar-20260825-72" defer></script>
-    <script src="script.js?v=booking-20261218-showcase-07-v2" defer></script>
+    <script src="script.js?v=booking-20261218-stand" defer></script>
   </head>
   <body>
     <header class="site-header">
@@ -126,6 +126,10 @@
               </div>
 
               <div class="form-grid">
+                <label class="full-row">
+                  <span>要使用的演唱會</span>
+                  <input type="text" name="concertName" maxlength="100" autocomplete="off" />
+                </label>
                 <label>
                   <span>姓名</span>
                   <input type="text" name="customerName" autocomplete="name" required />
@@ -148,6 +152,14 @@
                   <input type="text" name="lineId" autocomplete="off" required />
                 </label>
               </div>
+
+              <fieldset class="deposit-options stand-options">
+                <legend>手機支架（若場館規定不可帶，安檢可能會被沒收）</legend>
+                <div class="deposit-choice-row">
+                  <label><input type="radio" name="phoneStand" value="需要" required /><span>需要</span></label>
+                  <label><input type="radio" name="phoneStand" value="不需要" /><span>不需要</span></label>
+                </div>
+              </fieldset>
 
               <fieldset class="deposit-options" id="depositOptions"></fieldset>
               <div class="deposit-notice" id="depositNotice" hidden></div>
@@ -197,6 +209,16 @@
       <section class="guide page-section" id="guide" aria-label="租借說明" hidden>
         <div class="guide-inner">
           <div class="guide-grid">
+            <article class="guide-block guide-block-location">
+              <h3>租借地點</h3>
+              <ol>
+                <li>大直捷運站（捷運1號出口步行4分鐘的7-11）</li>
+                <li>台北小巨蛋（捷運2號出口右側巷子馬路旁）</li>
+                <li>台北大巨蛋（捷運5號出口對面必勝客馬路旁）</li>
+              </ol>
+              <p>取還機時間皆可協調，請私訊確認。</p>
+            </article>
+
             <article class="guide-block guide-block-flow">
               <h3>租借流程</h3>
               <ol>
@@ -211,18 +233,10 @@
               <h3>額外優惠(限有租手機)</h3>
               <ul>
                 <li>鄧紫棋粉絲（需提供粉絲證明）</li>
-                <li>實拍高清影片 回傳提供網站展示</li>
+                <li>提供高清拍攝影片供網站展示</li>
+                <li>非首次租借且公開發文推薦租借</li>
               </ul>
               <p>以上任一條件，皆優惠 100 元，可疊加</p>
-
-              <div class="guide-subsection">
-                <h3>舊客優惠(限有租手機)</h3>
-                <ul>
-                  <li>非首次租借</li>
-                  <li>使用上次租借時的高清影片，公開發文推薦租借</li>
-                </ul>
-                <p>以上任一條件，皆優惠 100 元，可與額外優惠疊加</p>
-              </div>
             </article>
 
             <article class="guide-block guide-block-note guide-block-wide">
@@ -232,7 +246,6 @@
                 <li>請用本帳私訊，拒租假帳號、小帳。</li>
                 <li>面交地點可私訊協調，視距離加價。</li>
                 <li>若要使用優惠，請於私訊確認訂單時告知。</li>
-                <li>取還機時間若前後日期無人租借，可私訊協調。</li>
                 <li>設備非相機功能若有受損，將視情況扣除押金。</li>
                 <li>設備相機功能若有受損，需照原購買價格買斷。</li>
               </ul>

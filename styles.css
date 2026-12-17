@@ -1489,6 +1489,10 @@ textarea:focus {
   background: #eefaf6;
 }
 
+.guide-block-location h3 {
+  color: var(--teal-dark);
+}
+
 .guide-block-offer {
   border-color: rgba(59, 130, 246, 0.24);
   background: #f6fbff;
@@ -1539,12 +1543,6 @@ textarea:focus {
   color: #c2410c;
   font-size: 15px;
   font-weight: 900;
-}
-
-.guide-subsection {
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(59, 130, 246, 0.18);
 }
 
 .thread-link {

@@ -55,6 +55,7 @@ const rentalItems = [
 
 const lensItemIds = new Set(["g2-ultra-400mm", "g2-200mm"]);
 const cameraCaseDetailItem = { name: "X300 Ultra 專用攝影手機殼" };
+const phoneStandDetailItem = { name: "迷你手機支架1.3M(收縮後僅14CM)" };
 
 const comboPackages = [
   {
@@ -70,8 +71,7 @@ const comboPackages = [
     detailItems: [
       { name: "vivo X300 Ultra", spec: "12/256GB" },
       { name: "G2 Ultra 增距鏡", spec: "400mm" },
-      cameraCaseDetailItem,
-      { name: "迷你手機支架1.3M(收縮後僅14CM)" }
+      cameraCaseDetailItem
     ]
   },
   {
@@ -87,8 +87,7 @@ const comboPackages = [
     detailItems: [
       { name: "vivo X300 Ultra", spec: "12/256GB" },
       { name: "G2 增距鏡", spec: "200mm" },
-      cameraCaseDetailItem,
-      { name: "迷你手機支架1.3M(收縮後僅14CM)" }
+      cameraCaseDetailItem
     ]
   }
 ];
@@ -757,6 +756,10 @@ function getSummaryDetailItems(packages) {
 
   if (includesLens && !details.some((item) => item.name === cameraCaseDetailItem.name)) {
     details.push(cameraCaseDetailItem);
+  }
+
+  if (form.elements.phoneStand.value === "需要") {
+    details.push(phoneStandDetailItem);
   }
 
   return details;

@@ -8,6 +8,9 @@ const ITEM_LENS = "g2-ultra-400mm";
 const ITEM_LENS_200 = "g2-200mm";
 const ITEM_RAYBAN = "ray-ban-meta";
 const LENS_CASE_LABEL = "X300 Ultra 專用攝影手機殼";
+const PHONE_STAND_HEADER = "手機支架";
+const PHONE_STAND_LABEL = "迷你手機支架1.3M(收縮後僅14CM)";
+const RESERVATION_OPTIONAL_HEADERS = [PHONE_STAND_HEADER];
 const KNOWN_ITEM_IDS = [ITEM_PHONE, ITEM_LENS, ITEM_LENS_200, ITEM_RAYBAN];
 const ITEM_LABELS = {
   [ITEM_PHONE]: "vivo X300 Ultra 12/256GB",
@@ -88,8 +91,7 @@ const TELEGRAM_COMBO_CONFIGS = {
     details: [
       "vivo X300 Ultra 12/256GB",
       "G2 Ultra 增距鏡 400mm",
-      LENS_CASE_LABEL,
-      "迷你手機支架1.3M(收縮後僅14CM)"
+      LENS_CASE_LABEL
     ]
   },
   [ITEM_LENS_200]: {
@@ -100,8 +102,7 @@ const TELEGRAM_COMBO_CONFIGS = {
     details: [
       "vivo X300 Ultra 12/256GB",
       "G2 增距鏡 200mm",
-      LENS_CASE_LABEL,
-      "迷你手機支架1.3M(收縮後僅14CM)"
+      LENS_CASE_LABEL
     ]
   }
 };
@@ -374,6 +375,7 @@ function doPost(e) {
     }
 
     const reservationId = getNextReservationIdForPhone_(data.phone, sheet, headers);
+    const phoneStand = text_(data.phoneStand) === "需要" ? "需要" : "不需要";
     const rowData = {
       "建立時間": new Date(),
       "狀態": "待定",
@@ -381,6 +383,7 @@ function doPost(e) {
       "姓名": text_(data.customerName),
       "電話": text_(data.phone),
       "thread 帳號": text_(data.threadAccount || data.lineId),
+      [PHONE_STAND_HEADER]: phoneStand,
       "租借物品": text_(data.itemNames || data.rentalPackage || data.modelName),
       "租借開始日期": requestedDates[0],
       "租借結束日期": requestedDates[requestedDates.length - 1],
@@ -404,7 +407,7 @@ function doPost(e) {
 
     appendReservationRow_(sheet, headers, rowData);
     clearAvailabilityCache_();
-    notifyTelegramReservation_(rowData, requestedDates);
+    notifyTelegramReservation_(rowData, requestedDates, data.concertName);
 
     return json_({ ok: true, reservationId });
   } catch (error) {
@@ -439,13 +442,14 @@ function ensureHeaders_(sheet, options) {
   const skipFormat = Boolean(options && options.skipFormat);
 
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(HEADERS);
+    const headers = HEADERS.concat(RESERVATION_OPTIONAL_HEADERS);
+    sheet.appendRow(headers);
 
     if (!skipFormat) {
-      formatReservationSheet_(sheet, HEADERS);
+      formatReservationSheet_(sheet, headers);
     }
 
-    return HEADERS.slice();
+    return headers;
   }
 
   const lastColumn = Math.max(sheet.getLastColumn(), 1);
@@ -458,11 +462,25 @@ function ensureHeaders_(sheet, options) {
     rebuildSheet_(sheet, headers, nextHeaders);
   }
 
+  const completeHeaders = appendOptionalReservationHeaders_(sheet, nextHeaders);
+
   if (!skipFormat || rebuilt) {
-    formatReservationSheet_(sheet, nextHeaders);
+    formatReservationSheet_(sheet, completeHeaders);
   }
 
-  return nextHeaders;
+  return completeHeaders;
+}
+
+function appendOptionalReservationHeaders_(sheet, headers) {
+  const missing = RESERVATION_OPTIONAL_HEADERS.filter((header) => headers.indexOf(header) === -1);
+
+  if (!missing.length) {
+    return headers;
+  }
+
+  ensureSheetSize_(sheet, 1, headers.length + missing.length);
+  sheet.getRange(1, headers.length + 1, 1, missing.length).setValues([missing]);
+  return headers.concat(missing);
 }
 
 function buildOrderedHeaders_(currentHeaders) {
@@ -842,6 +860,7 @@ function applyColumnWidths_(sheet, headers) {
     "姓名": 90,
     "電話": 120,
     "thread 帳號": 130,
+    [PHONE_STAND_HEADER]: 100,
     "租借物品": 320,
     "租借開始日期": 115,
     "租借結束日期": 115,
@@ -910,14 +929,14 @@ function getReservationSpreadsheet_() {
   return spreadsheet;
 }
 
-function notifyTelegramReservation_(rowData, requestedDates) {
+function notifyTelegramReservation_(rowData, requestedDates, concertName) {
   const telegramConfig = getTelegramConfig_();
 
   if (!telegramConfig.botToken || !telegramConfig.chatIds.length) {
     return;
   }
 
-  const message = buildTelegramReservationMessage_(rowData, requestedDates);
+  const message = buildTelegramReservationMessage_(rowData, requestedDates, concertName);
 
   telegramConfig.chatIds.forEach((chatId) => {
     try {
@@ -938,20 +957,22 @@ function getTelegramConfig_() {
   return { botToken, chatIds };
 }
 
-function buildTelegramReservationMessage_(rowData, requestedDates) {
+function buildTelegramReservationMessage_(rowData, requestedDates, concertName) {
   const itemIds = normalizeItemIds_(rowData["物品 ID"]);
   const rentalPackageText = rowData["租借物品"];
   const rentalLines = getTelegramRentalLines_(itemIds, requestedDates, rentalPackageText);
-  const details = getTelegramDetailItems_(itemIds, rentalPackageText);
+  const details = getTelegramDetailItems_(itemIds, rentalPackageText, rowData[PHONE_STAND_HEADER]);
   const hasDiscount = rentalLines.some((line) => line.hasDiscount);
   const period = formatTelegramCompactPeriod_(requestedDates);
   const discountLabel = hasDiscount ? " ｜ 已套用連租優惠" : "";
   const lines = [
     `收到新預約 ${formatTelegramCreatedAt_(rowData["建立時間"])}`,
     TELEGRAM_SEPARATOR,
+    `要使用的演唱會：${formatTelegramText_(concertName).replace(/\s+/g, " ") || "未填寫"}`,
     `姓名：${rowData["姓名"]}`,
     `電話：${rowData["電話"]}`,
     `thread帳號：${rowData["thread 帳號"]}`,
+    `手機支架：${rowData[PHONE_STAND_HEADER] || "不需要"}`,
     TELEGRAM_SEPARATOR,
     `總租金 ${formatTelegramAmount_(rowData["預估租金"])} 元`,
     `已選 ${requestedDates.length} 日 ｜ ${period}${discountLabel}`,
@@ -1045,7 +1066,7 @@ function formatTelegramRentalLines_(rentalLines) {
   ].join("\n")).join("\n");
 }
 
-function getTelegramDetailItems_(itemIds, rentalPackageText) {
+function getTelegramDetailItems_(itemIds, rentalPackageText, phoneStand) {
   const itemSet = toSet_(itemIds || []);
   const details = [];
   const lensItemIds = getSelectedLensItemIds_(itemSet);
@@ -1070,6 +1091,10 @@ function getTelegramDetailItems_(itemIds, rentalPackageText) {
 
   if (lensItemIds.length && details.indexOf(LENS_CASE_LABEL) === -1) {
     details.push(LENS_CASE_LABEL);
+  }
+
+  if (text_(phoneStand) === "需要") {
+    details.push(PHONE_STAND_LABEL);
   }
 
   return details;
@@ -2191,7 +2216,7 @@ function buildContractDetailFromReservation_(reservationData) {
     "租借結束時間": dates.length ? formatContractDateTime_(addDaysToDateString_(dates[dates.length - 1], 1)) : "",
     "取機地點": reservationData["取機地點"],
     "還機地點": reservationData["還機地點"],
-    "租借設備清單": getContractEquipmentLines_(itemIds, reservationData["租借物品"]).join("\n"),
+    "租借設備清單": getContractEquipmentLines_(itemIds, reservationData["租借物品"], reservationData[PHONE_STAND_HEADER]).join("\n"),
     "預估租金": totalRent || "",
     "總租金": totalRent || "",
     "押金": deposit || "",
@@ -2220,7 +2245,7 @@ function getDefaultPaidDeposit_(rowData) {
   return 500;
 }
 
-function getContractEquipmentLines_(itemIds, rentalPackageText) {
+function getContractEquipmentLines_(itemIds, rentalPackageText, phoneStand) {
   const itemSet = toSet_(itemIds || []);
   const lines = [];
   const lensItemIds = getSelectedLensItemIds_(itemSet);
@@ -2245,6 +2270,10 @@ function getContractEquipmentLines_(itemIds, rentalPackageText) {
 
   if (lensItemIds.length && lines.indexOf(LENS_CASE_LABEL) === -1) {
     lines.push(LENS_CASE_LABEL);
+  }
+
+  if (text_(phoneStand) === "需要") {
+    lines.push(PHONE_STAND_LABEL);
   }
 
   return lines;
