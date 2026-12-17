@@ -13,23 +13,21 @@ function loadScript(overrides = {}) {
 
 function makeTable(rows) {
   const table = {
+    widths: [],
+    setColumnWidth(index, width) { this.widths[index] = width; },
+    getColumnWidth(index) { return this.widths[index]; },
+    removeRow(index) { this.rows.splice(index, 1); },
     rows: rows.map((values) => {
       const row = {
         cells: [],
         getNumCells() { return this.cells.length; },
         getCell(index) { return this.cells[index]; }
       };
-      row.cells = values.map((value) => ({
+      row.cells = Array.from(values, (value, column) => ({
         text: value,
         getText() { return this.text; },
-        setWidth(width) { this.width = width; },
-        merge() {
-          const index = row.cells.indexOf(this);
-          row.cells[index - 1].text += this.text;
-          row.cells.splice(index, 1);
-        },
-        clear() { this.text = ''; },
-        appendParagraph(value) { this.text += value; }
+        setWidth(width) { table.setColumnWidth(column, width); },
+        get width() { return table.widths[column]; }
       }));
       return row;
     }),
@@ -39,32 +37,77 @@ function makeTable(rows) {
   return table;
 }
 
-test('one equipment item uses only two columns within table width', () => {
+function makeDocs(getTable) {
+  const merges = [];
+  return {
+    merges,
+    Documents: {
+      get() {
+        const table = getTable();
+        const tableRows = table.rows.map((row) => ({
+          tableCells: row.cells.map((cell) => ({
+            content: [{ paragraph: { elements: [{ textRun: { content: cell.text + '\n' } }] } }],
+            tableCellStyle: { columnSpan: cell.span || 1 }
+          }))
+        }));
+        return { revisionId: 'r1', body: { content: [
+          { startIndex: 5, table: { columns: 4, tableRows: [{ tableCells: [{ content: [] }] }] } },
+          { startIndex: 88, table: { columns: 4, tableRows } }
+        ] } };
+      },
+      batchUpdate(request, id) {
+        const range = request.requests[0].mergeTableCells.tableRange;
+        merges.push({ id, range, revision: request.writeControl.requiredRevisionId });
+        const { rowIndex, columnIndex } = range.tableCellLocation;
+        const row = getTable().getRow(rowIndex);
+        row.cells[columnIndex].span = range.columnSpan;
+        row.cells.splice(columnIndex + 1, range.columnSpan - 1);
+      }
+    }
+  };
+}
+
+for (const count of [1, 2, 3, 4, 5, 6]) {
+  test(`equipment table keeps every row within 520 pt for ${count} item(s)`, () => {
+    let table;
+    const context = loadScript({ Docs: makeDocs(() => table) });
+    context.styleContractTable_ = () => {};
+    const body = { appendTable(rows) { table = makeTable(rows); return table; } };
+    const items = Array.from({ length: count }, (_, i) => 'Item ' + (i + 1));
+    context.writeEquipmentTable_(body, items);
+    context.mergeEquipmentTail_('NEW', items);
+    assert.deepEqual(table.widths, count === 1 ? [38, 482] : [38, 222, 38, 222]);
+    const needsMerge = count > 1 && count % 2 === 1;
+    assert.equal(context.Docs.merges.length, needsMerge ? 1 : 0);
+    if (needsMerge) {
+      const { id, range, revision } = context.Docs.merges[0];
+      assert.equal(id, 'NEW');
+      assert.equal(revision, 'r1');
+      assert.deepEqual(JSON.parse(JSON.stringify(range)), {
+        tableCellLocation: { tableStartLocation: { index: 88 }, rowIndex: Math.ceil(count / 2), columnIndex: 1 },
+        rowSpan: 1, columnSpan: 3
+      });
+    }
+    const output = [];
+    for (const [index, row] of table.rows.entries()) {
+      let col = 0;
+      let width = 0;
+      for (const cell of row.cells) {
+        for (let j = 0; j < (cell.span || 1); j++) width += table.widths[col++];
+        if (index) output.push(cell.text);
+      }
+      assert.equal(width, 520);
+    }
+    assert.deepEqual(output, items.flatMap((item, i) => [String(i + 1), item]));
+  });
+}
+
+test('an oversized shared second column stops export', () => {
   const context = loadScript();
   context.styleContractTable_ = () => {};
-  let table;
-  context.body = { appendTable(rows) { table = makeTable(rows); return table; } };
-  context.rowData = { '租借設備清單': 'vivo X300 Ultra 12/256GB' };
-  vm.runInContext('appendContractEquipmentTable_(body, rowData)', context);
-
-  assert.deepEqual(Array.from(table.rows, (row) => row.getNumCells()), [2, 2]);
-  assert.equal(table.getRow(0).getCell(0).width, 38);
-  assert.equal(table.getRow(0).getCell(1).width, 482);
-  assert.equal(table.getRow(1).getCell(1).text, 'vivo X300 Ultra 12/256GB');
-});
-
-test('odd final equipment item spans the remaining table width', () => {
-  const context = loadScript();
-  context.styleContractTable_ = () => {};
-  let table;
-  context.body = { appendTable(rows) { table = makeTable(rows); return table; } };
-  context.rowData = { '租借設備清單': 'A\nB\nC' };
-  vm.runInContext('appendContractEquipmentTable_(body, rowData)', context);
-
-  assert.deepEqual(Array.from(table.rows, (row) => row.getNumCells()), [4, 4, 2]);
-  assert.equal(table.getRow(2).getCell(1).text, 'C');
-  assert.equal(table.getRow(2).getCell(0).width, 38);
-  assert.equal(table.getRow(2).getCell(1).width, 482);
+  const table = makeTable([['項次', '設備 / 配件', '項次', '設備 / 配件']]);
+  table.getColumnWidth = (index) => [38, 482, 38, 222][index];
+  assert.throws(() => context.styleEquipmentTable_(table, 1), /欄寬不正確/);
 });
 
 test('existing contract files block generation even if status was changed', () => {
@@ -184,13 +227,13 @@ test('signed contracts cannot enter the layout repair path', () => {
   assert.throws(() => vm.runInContext('repairUnsignedContractEquipmentTable_(sheet, 2)', context), /只能修復/);
 });
 
-function runUnsignedEquipmentRepair(rows) {
+function runUnsignedEquipmentRepair(rows, { docsAvailable = true, ignoredMerge = false } = {}) {
   const context = loadScript();
   const oldTable = makeTable(rows);
   oldTable.getType = () => 'TABLE';
   oldTable.asTable = () => oldTable;
   const originalBody = {
-    getNumChildren: () => 1,
+    getTables: () => [oldTable],
     getChild: () => oldTable,
     getChildIndex: () => 0
   };
@@ -198,6 +241,8 @@ function runUnsignedEquipmentRepair(rows) {
   copiedTable.asTable = () => copiedTable;
   const copiedBody = {
     children: [copiedTable],
+    getTables() { return this.children; },
+    getChildIndex(child) { return this.children.indexOf(child); },
     replacements: [],
     getChild: (index) => copiedBody.children[index],
     insertTable(index, rows) {
@@ -208,6 +253,9 @@ function runUnsignedEquipmentRepair(rows) {
     removeChild(child) { copiedBody.children.splice(copiedBody.children.indexOf(child), 1); },
     replaceText(before, after) { this.replacements.push([before, after]); }
   };
+  if (docsAvailable) context.Docs = makeDocs(() => copiedBody.children[0]);
+  if (ignoredMerge) context.Docs.Documents.batchUpdate = () => ({});
+  context.console = { warn() {} };
   const file = {
     getName: () => 'G3982501 設備租借合約書',
     makeCopy: () => copy
@@ -244,7 +292,7 @@ function runUnsignedEquipmentRepair(rows) {
   context.sheet = sheet;
 
   vm.runInContext('repairUnsignedContractEquipmentTable_(sheet, 2)', context);
-  return { oldTable, originalBody, copiedBody, cells, copy, pdf };
+  return { oldTable, originalBody, copiedBody, cells, copy, pdf, merges: context.Docs?.merges };
 }
 
 test('unsigned one-item repair keeps the original and changes only document links', () => {
@@ -261,20 +309,100 @@ test('unsigned one-item repair keeps the original and changes only document link
   assert.match(cells[2].note, /OLDPDF/);
 });
 
-test('unsigned odd-item repair widens the final cell and updates the old contract text', () => {
-  const { oldTable, copiedBody } = runUnsignedEquipmentRepair([
-    ['項次', '設備 / 配件', '項次', '設備 / 配件'],
-    ['1', 'vivo X300 Ultra', '2', 'G2 Ultra 增距鏡'],
-    ['3', 'X300 Ultra 專用攝影手機殼']
-  ]);
+const oldEquipmentRows = [
+  ['項次', '設備 / 配件', '項次', '設備 / 配件'],
+  ['1', 'vivo X300 Ultra 12/256GB', '2', 'G2 Ultra 增距鏡 400mm'],
+  ['3', '\nX300 Ultra 專用攝影手機殼']
+];
 
+test('repair rebuilds the copy, keeping the upper right item and removing the blank line', () => {
+  const { oldTable, copiedBody, merges } = runUnsignedEquipmentRepair(oldEquipmentRows);
   assert.equal(oldTable.getRow(2).getCell(1).width, undefined);
-  assert.deepEqual(Array.from(copiedBody.children[0].rows, (row) => row.getNumCells()), [4, 4, 2]);
-  assert.equal(copiedBody.children[0].getRow(2).getCell(1).width, 482);
+  const table = copiedBody.children[0];
+  assert.equal(merges[0].id, 'COPY');
+  assert.deepEqual(table.widths, [38, 222, 38, 222]);
+  assert.equal(table.getRow(1).getCell(3).text, 'G2 Ultra 增距鏡 400mm');
+  assert.equal(table.getRow(2).getCell(1).span, 3);
+  assert.equal(table.getRow(2).getCell(1).text, 'X300 Ultra 專用攝影手機殼');
   assert.deepEqual(copiedBody.replacements, [[
     '面交時會確認設備皆為正常狀態，並拍照留存紀錄。',
     '面交時請確認設備皆為正常狀態，若有問題請當場提出。'
   ]]);
+});
+
+test('unavailable Docs API uses a separate full-width two-column tail on the copy', () => {
+  const { copiedBody } = runUnsignedEquipmentRepair(oldEquipmentRows, { docsAvailable: false });
+  const [top, tail] = copiedBody.children;
+  assert.equal(top.getNumRows(), 2);
+  assert.deepEqual(top.widths, [38, 222, 38, 222]);
+  assert.equal(top.getRow(1).getCell(3).text, 'G2 Ultra 增距鏡 400mm');
+  assert.deepEqual(tail.widths, [38, 482]);
+  assert.deepEqual(tail.getRow(0).cells.map((cell) => cell.text), ['3', 'X300 Ultra 專用攝影手機殼']);
+});
+
+test('repair rejects missing equipment or broken numbering before copying', () => {
+  const [header, pair, tail] = oldEquipmentRows;
+  assert.throws(() => runUnsignedEquipmentRepair([header, ['1', 'A', '2', ''], tail]), /不完整/);
+  assert.throws(() => runUnsignedEquipmentRepair([header, pair, ['5', 'C']]), /不完整/);
+  assert.throws(() => runUnsignedEquipmentRepair([header, pair]), /不是單數/);
+});
+
+test('read-back catches a merge that returned success without spanning the row', () => {
+  const { copiedBody } = runUnsignedEquipmentRepair(oldEquipmentRows, { ignoredMerge: true });
+  const [top, tail] = copiedBody.children;
+  assert.deepEqual(top.widths, [38, 222, 38, 222]);
+  assert.deepEqual(tail.widths, [38, 482]);
+  assert.equal(top.getRow(1).getCell(3).text, 'G2 Ultra 增距鏡 400mm');
+  assert.equal(tail.getRow(0).getCell(1).text, 'X300 Ultra 專用攝影手機殼');
+});
+
+test('manager repair checkbox is appended below signed PDF repair without clearing data', () => {
+  const context = loadScript();
+  const ranges = {};
+  const sheet = {
+    getMaxRows: () => 10,
+    getMaxColumns: () => 3,
+    getRange(address) {
+      return (ranges[address] ||= {
+        getDisplayValue: () => '',
+        setValues(value) { this.values = value; return this; },
+        setBackground() { return this; },
+        setFontWeight() { return this; },
+        setFontColor() { return this; },
+        setFontSize() { return this; },
+        setVerticalAlignment() { return this; },
+        setWrap() { return this; },
+        clearDataValidations() { return this; },
+        insertCheckboxes() { return this; },
+        setValue(value) { this.value = value; return this; },
+        setHorizontalAlignment() { return this; }
+      });
+    },
+    clear() { throw new Error('existing manager data must remain'); }
+  };
+  context.sheet = sheet;
+
+  vm.runInContext('ensureContractManagerRepairAction_(sheet)', context);
+  assert.equal(ranges['A10:C10'].values[0][0], '修復未簽署合約設備表格');
+  assert.equal(ranges.B10.value, false);
+});
+
+test('manager row 10 routes to unsigned equipment repair', () => {
+  const context = loadScript();
+  const writes = [];
+  const sheet = { getName: () => '合約操作' };
+  const range = {
+    getSheet: () => sheet,
+    getColumn: () => 2,
+    getRow: () => 10,
+    setValue: (value) => writes.push(value)
+  };
+  context.repairUnsignedContractEquipmentFromManager_ = () => '已修復 G4567813';
+  context.writeContractManagerStatus_ = (message) => writes.push(message);
+  context.event = { range, value: 'TRUE' };
+
+  vm.runInContext('onContractManagerEdit_(event)', context);
+  assert.deepEqual(writes, [false, '已修復 G4567813']);
 });
 
 test('phone stand column is appended without rebuilding existing reservations', () => {

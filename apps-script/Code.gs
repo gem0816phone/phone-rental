@@ -174,7 +174,8 @@ const CONTRACT_HEADERS = [
 const CONTRACT_MANAGER_ACTIONS = {
   7: "prepare",
   8: "generate",
-  9: "repairSignedPdfs"
+  9: "repairSignedPdfs",
+  10: "repairUnsignedEquipment"
 };
 
 function onOpen() {
@@ -182,6 +183,11 @@ function onOpen() {
 }
 
 function onSpreadsheetOpen_() {
+  try {
+    getContractManagerSheet_();
+  } catch (error) {
+    Logger.log(`Unable to update contract manager sheet: ${error.message}`);
+  }
   addPhoneRentalMenu_();
 }
 
@@ -261,6 +267,10 @@ function onContractManagerEdit_(e) {
 
     if (action === "repairSignedPdfs") {
       message = repairSignedContractPdfs_();
+    }
+
+    if (action === "repairUnsignedEquipment") {
+      message = repairUnsignedContractEquipmentFromManager_();
     }
 
     writeContractManagerStatus_(message);
@@ -1316,7 +1326,7 @@ function setupContractManager() {
   getContractSheet_();
   getContractFolder_();
   const triggerMessage = installPhoneRentalManagerTriggers_(spreadsheet);
-    showAlert_(`已建立「合約操作」與「合約明細」工作表，${triggerMessage}，也已確認合約資料夾權限。\n\n之後請在「合約操作」填預約編號，再勾選 B7-B9 執行。`);
+    showAlert_(`已建立「合約操作」與「合約明細」工作表，${triggerMessage}，也已確認合約資料夾權限。\n\n之後請在「合約操作」填預約編號，再勾選 B7-B10 執行。`);
 }
 
 function authorizePhoneRentalPermissions() {
@@ -1406,6 +1416,8 @@ function handleContractManagerWebAction_(params) {
       message = generateContractFromManager_();
     } else if (managerAction === "repairSignedPdfs") {
       message = repairSignedContractPdfs_();
+    } else if (managerAction === "repairUnsignedEquipment") {
+      message = repairUnsignedContractEquipmentFromManager_();
     } else {
       throw new Error("未知的合約操作。");
     }
@@ -1633,6 +1645,20 @@ function generateContractFromManager_() {
   return `合約書已產生：${manager.reservationId}。PDF 與簽名連結已寫入「合約明細」。\n簽名連結：${signatureUrl}`;
 }
 
+function repairUnsignedContractEquipmentFromManager_() {
+  const manager = getContractManagerData_();
+  const contractSheet = getContractSheet_();
+  const headers = getSheetHeaders_(contractSheet);
+  const row = findRowByHeaderValue_(contractSheet, headers, "預約編號", manager.reservationId);
+
+  if (!row) {
+    throw new Error(`合約明細找不到預約編號：${manager.reservationId}`);
+  }
+
+  const result = repairUnsignedContractEquipmentTable_(contractSheet, row);
+  return `已修復 ${manager.reservationId} 的設備表格，原檔已保留。\nGoogle 文件：${result.documentUrl}\nPDF：${result.pdfUrl}`;
+}
+
 function generateContractForRow_(sheet, row) {
   const lock = LockService.getScriptLock();
 
@@ -1693,51 +1719,19 @@ function repairUnsignedContractEquipmentTable_(sheet, row) {
     const folder = getContractFolder_();
     const originalFile = DriveApp.getFileById(documentId);
     const originalBody = DocumentApp.openById(documentId).getBody();
-    let equipmentTable = null;
-
-    for (let index = 0; index < originalBody.getNumChildren(); index += 1) {
-      const child = originalBody.getChild(index);
-
-      if (child.getType() !== DocumentApp.ElementType.TABLE) {
-        continue;
-      }
-
-      const table = child.asTable();
-      if (table.getNumRows() >= 2 && table.getRow(0).getNumCells() === 4
-        && table.getRow(table.getNumRows() - 1).getNumCells() === 2
-        && text_(table.getRow(0).getCell(0).getText()) === "項次") {
-        equipmentTable = table;
-        break;
-      }
-    }
-
-    if (!equipmentTable) {
-      throw new Error("找不到需要修復的單數設備表格，已停止修復。");
-    }
-
-    const singleItem = equipmentTable.getNumRows() === 2;
-    const lastRow = equipmentTable.getRow(equipmentTable.getNumRows() - 1);
-    const item = text_(lastRow.getCell(1).getText());
-    if (!item) {
-      throw new Error("原設備欄位是空的，已停止修復。");
-    }
-
+    const equipmentTable = findEquipmentTable_(originalBody);
+    const items = readOddEquipmentItems_(equipmentTable);
     const tableIndex = originalBody.getChildIndex(equipmentTable);
-    const copyName = sanitizeFilename_(`${originalFile.getName()} 設備表格修正版`);
+    const copyName = sanitizeFilename_(originalFile.getName().replace(/( 設備表格修正版)+$/, "") + " 設備表格修正版");
     const documentFile = originalFile.makeCopy(copyName, folder);
     const document = DocumentApp.openById(documentFile.getId());
     const body = document.getBody();
-    equipmentTable = body.getChild(tableIndex).asTable();
-    if (singleItem) {
-      const replacement = body.insertTable(tableIndex, [["項次", "設備 / 配件"], ["1", item]]);
-      styleContractTable_(replacement, { headerRows: 1, labelColumns: [0] });
-      setEquipmentTableWidths_(replacement);
-      body.removeChild(equipmentTable);
-    } else {
-      setEquipmentTableWidths_(equipmentTable);
-    }
+    const copiedTable = body.getChild(tableIndex).asTable();
+    writeEquipmentTable_(body, items, tableIndex);
+    body.removeChild(copiedTable);
     body.replaceText("面交時會確認設備皆為正常狀態，並拍照留存紀錄。", "面交時請確認設備皆為正常狀態，若有問題請當場提出。");
     document.saveAndClose();
+    mergeEquipmentTail_(documentFile.getId(), items);
     Utilities.sleep(300);
 
     shareContractFile_(documentFile);
@@ -1985,7 +1979,26 @@ function getContractManagerSheet_(options) {
     formatContractManagerSheet_(sheet);
   }
 
+  ensureContractManagerRepairAction_(sheet);
+
   return sheet;
+}
+
+function ensureContractManagerRepairAction_(sheet) {
+  if (text_(sheet.getRange("A10").getDisplayValue()) === "修復未簽署合約設備表格") {
+    return;
+  }
+
+  ensureSheetSize_(sheet, 10, 3);
+  sheet.getRange("A10:C10").setValues([[
+    "修復未簽署合約設備表格", "", "保留原檔，重建單數設備表格與 PDF；已簽署合約不可使用"
+  ]]);
+  sheet.getRange("A10").setBackground("#f5f3ff").setFontWeight("bold");
+  sheet.getRange("C10").setFontColor("#64748b").setFontSize(10);
+  sheet.getRange("A10:C10").setVerticalAlignment("middle").setWrap(true);
+  sheet.getRange("B10").clearDataValidations().insertCheckboxes().setValue(false)
+    .setBackground("#eff6ff").setFontColor("#1d4ed8")
+    .setFontWeight("bold").setHorizontalAlignment("center");
 }
 
 function isContractManagerSheetReady_(sheet) {
@@ -2433,7 +2446,8 @@ function createContractFiles_(rowData) {
   appendContractSection_(body, "一、基本資料");
   appendContractInfoTable_(body, rowData);
   appendContractSection_(body, "二、租借設備清單");
-  appendContractEquipmentTable_(body, rowData);
+  const equipmentItems = splitLines_(rowData["租借設備清單"]);
+  writeEquipmentTable_(body, equipmentItems);
   appendContractSection_(body, "三、費用清單");
   appendContractFeeTable_(body, rowData);
   appendContractSection_(body, "四、定金須知");
@@ -2472,6 +2486,7 @@ function createContractFiles_(rowData) {
   appendContractFinalConfirmation_(body);
 
   document.saveAndClose();
+  mergeEquipmentTail_(documentId, equipmentItems);
 
   const documentFile = DriveApp.getFileById(documentId);
   moveFileToFolder_(documentFile, folder);
@@ -2540,8 +2555,46 @@ function appendContractInfoTable_(body, rowData) {
   setContractPeriodTableWidths_(periodTable);
 }
 
-function appendContractEquipmentTable_(body, rowData) {
-  const equipmentLines = splitLines_(rowData["租借設備清單"]);
+function findEquipmentTable_(body) {
+  const tables = body.getTables().filter((table) =>
+    table.getNumRows() >= 2 && table.getRow(0).getNumCells() === 4 &&
+    plainText_(table.getRow(0).getCell(0).getText()) === "項次" &&
+    plainText_(table.getRow(0).getCell(1).getText()) === "設備 / 配件"
+  );
+  if (tables.length !== 1) {
+    throw new Error("找不到唯一的四欄設備清單，已停止處理。");
+  }
+  return tables[0];
+}
+
+function readOddEquipmentItems_(table) {
+  const items = [];
+  const last = table.getNumRows() - 1;
+  for (let index = 1; index <= last; index += 1) {
+    const row = table.getRow(index);
+    const count = row.getNumCells();
+    if (count !== 4 && !(index === last && count === 2)) {
+      throw new Error("設備欄位不完整，已停止修復。");
+    }
+    for (let column = 0; column < count; column += 2) {
+      const number = plainText_(row.getCell(column).getText());
+      const item = plainText_(row.getCell(column + 1).getText());
+      if (index === last && column === 2 && !number && !item) {
+        continue;
+      }
+      if (number !== String(items.length + 1) || !item) {
+        throw new Error("設備項次或名稱不完整，已停止修復。");
+      }
+      items.push(item);
+    }
+  }
+  if (items.length % 2 === 0) {
+    throw new Error("此設備清單不是單數項，無需修復。");
+  }
+  return items;
+}
+
+function writeEquipmentTable_(body, equipmentLines, tableIndex) {
   const singleItem = equipmentLines.length === 1;
   const rows = [singleItem
     ? ["項次", "設備 / 配件"]
@@ -2558,16 +2611,83 @@ function appendContractEquipmentTable_(body, rowData) {
     ]);
   }
 
-  const table = body.appendTable(rows);
-  if (!singleItem && equipmentLines.length % 2) {
-    const lastRow = table.getRow(table.getNumRows() - 1);
-    lastRow.getCell(3).merge();
-    lastRow.getCell(2).merge();
-    lastRow.getCell(1).clear();
-    lastRow.getCell(1).appendParagraph(equipmentLines[equipmentLines.length - 1]);
+  const table = tableIndex === undefined ? body.appendTable(rows) : body.insertTable(tableIndex, rows);
+  styleEquipmentTable_(table, 1);
+}
+
+function styleEquipmentTable_(table, headerRows) {
+  styleContractTable_(table, { headerRows, labelColumns: [0, 2] });
+  // Google Docs shares column widths across every row, including the last one.
+  const widths = table.getRow(0).getNumCells() === 2
+    ? [CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_TABLE_WIDTH - CONTRACT_ITEM_NUMBER_WIDTH]
+    : [CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_ITEM_TEXT_WIDTH, CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_ITEM_TEXT_WIDTH];
+  widths.forEach((width, column) => table.setColumnWidth(column, width));
+  if (widths.some((width, column) => Math.abs((table.getColumnWidth(column) || 0) - width) > 1)) {
+    throw new Error("設備清單欄寬不正確，已停止匯出。");
   }
-  styleContractTable_(table, { headerRows: 1, labelColumns: [0, 2] });
-  setEquipmentTableWidths_(table);
+}
+
+function docsEquipmentCellText_(cell) {
+  return cell.content.map((part) =>
+    part.paragraph.elements.map((element) => element.textRun ? element.textRun.content : "").join("")
+  ).join("").trim();
+}
+
+function mergeEquipmentTail_(documentId, items) {
+  if (items.length < 3 || items.length % 2 === 0) {
+    return;
+  }
+
+  // TableCell.merge() removes cells; only a Docs table range creates a real column span.
+  const last = Math.ceil(items.length / 2);
+  try {
+    const doc = Docs.Documents.get(documentId);
+    const entry = doc.body.content.find(({ table }) => table && table.columns === 4 &&
+      table.tableRows.length === last + 1 && docsEquipmentCellText_(table.tableRows[0].tableCells[0]) === "項次" &&
+      docsEquipmentCellText_(table.tableRows[0].tableCells[1]) === "設備 / 配件");
+    if (!entry) {
+      throw new Error("找不到設備清單");
+    }
+    const tail = entry.table.tableRows[last].tableCells.map(docsEquipmentCellText_);
+    if (tail.length !== 4 || tail[0] !== String(items.length) || tail[1] !== items[items.length - 1] ||
+        tail[2] || tail[3]) {
+      throw new Error("設備末列內容不符");
+    }
+    Docs.Documents.batchUpdate({
+      writeControl: { requiredRevisionId: doc.revisionId },
+      requests: [{ mergeTableCells: { tableRange: {
+        tableCellLocation: { tableStartLocation: { index: entry.startIndex }, rowIndex: last, columnIndex: 1 },
+        rowSpan: 1, columnSpan: 3
+      } } }]
+    }, documentId);
+
+    const saved = Docs.Documents.get(documentId).body.content.find((part) => part.startIndex === entry.startIndex);
+    const rows = saved.table.tableRows;
+    const merged = rows[last].tableCells[1];
+    if (merged.tableCellStyle.columnSpan !== 3 || merged.content.length !== 1 ||
+        items.some((item, index) => {
+          const cells = rows[1 + Math.floor(index / 2)].tableCells;
+          const column = (index % 2) * 2;
+          return docsEquipmentCellText_(cells[column]) !== String(index + 1) ||
+            docsEquipmentCellText_(cells[column + 1]) !== item;
+        })) {
+      throw new Error("設備末列合併結果不符");
+    }
+  } catch (error) {
+    // A standard Cloud project may not have the Docs API enabled.
+    console.warn("Equipment cell merge unavailable; using a separate full-width final row.", error.name);
+    const document = DocumentApp.openById(documentId);
+    const body = document.getBody();
+    const table = findEquipmentTable_(body);
+    const actual = readOddEquipmentItems_(table);
+    if (actual.length !== items.length || actual.some((item, index) => item !== items[index])) {
+      throw new Error("設備清單內容不符，已停止匯出。");
+    }
+    const tail = body.insertTable(body.getChildIndex(table) + 1, [[String(items.length), items[items.length - 1]]]);
+    styleEquipmentTable_(tail, 0);
+    table.removeRow(last);
+    document.saveAndClose();
+  }
 }
 
 function appendContractFeeTable_(body, rowData) {
@@ -2827,26 +2947,6 @@ function styleSignatureRow_(table) {
 
   for (let cellIndex = 0; cellIndex < row.getNumCells(); cellIndex += 1) {
     row.getCell(cellIndex).setVerticalAlignment(DocumentApp.VerticalAlignment.CENTER);
-  }
-}
-
-function setEquipmentTableWidths_(table) {
-  const singleItem = table.getRow(0).getNumCells() === 2;
-
-  for (let rowIndex = 0; rowIndex < table.getNumRows(); rowIndex += 1) {
-    const row = table.getRow(rowIndex);
-    const widths = singleItem
-      ? [CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_TABLE_WIDTH - CONTRACT_ITEM_NUMBER_WIDTH]
-      : row.getNumCells() === 2
-      ? [CONTRACT_ITEM_NUMBER_WIDTH, CONTRACT_TABLE_WIDTH - CONTRACT_ITEM_NUMBER_WIDTH]
-      : [
-        CONTRACT_ITEM_NUMBER_WIDTH,
-        CONTRACT_ITEM_TEXT_WIDTH,
-        CONTRACT_ITEM_NUMBER_WIDTH,
-        CONTRACT_ITEM_TEXT_WIDTH
-      ];
-
-    setTableRowWidths_(row, widths);
   }
 }
 
