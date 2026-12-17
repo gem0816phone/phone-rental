@@ -119,7 +119,7 @@ const availabilityFetchTimeoutMs = 45000;
 const availabilitySlowNoticeMs = 8000;
 const availabilitySnapshotMaxAgeMs = 120000;
 const availabilitySnapshotStorageKey = "phoneRentalAvailabilitySnapshotV1";
-const showcaseAssetVersion = "showcase-20261218-92";
+const showcaseAssetVersion = "showcase-20261218-93";
 const showcaseCategories = [
   {
     id: "vivo-x300-ultra",
