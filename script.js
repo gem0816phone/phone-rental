@@ -145,6 +145,17 @@ const showcaseCategories = [
           src: "media/showcase/vivo-x300-ultra-02-position.png",
           alt: "vivo X300 Ultra 座位圖 02"
         }
+      },
+      {
+        title: "vivo X300 Ultra 03",
+        src: "media/showcase/vivo-x300-ultra-03.mp4",
+        poster: "media/showcase/vivo-x300-ultra-03.jpg",
+        venue: "林口體育館",
+        ratio: "9 / 16",
+        seatMap: {
+          src: "media/showcase/vivo-x300-ultra-03-position.png",
+          alt: "vivo X300 Ultra 林口體育館座位圖 03"
+        }
       }
     ]
   },
