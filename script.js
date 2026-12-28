@@ -239,6 +239,17 @@ const showcaseCategories = [
           src: "media/showcase/vivo-x300-ultra-g2-400mm-07-position.png",
           alt: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 座位圖 07"
         }
+      },
+      {
+        title: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 08",
+        src: "media/showcase/vivo-x300-ultra-g2-400mm-08.mp4",
+        poster: "media/showcase/vivo-x300-ultra-g2-400mm-08.jpg",
+        venue: "林口體育館",
+        ratio: "9 / 16",
+        seatMap: {
+          src: "media/showcase/vivo-x300-ultra-g2-400mm-08-position.png",
+          alt: "vivo X300 Ultra + G2 Ultra 增距鏡 400mm 林口體育館座位圖 08"
+        }
       }
     ]
   },
